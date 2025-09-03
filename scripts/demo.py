@@ -48,8 +48,10 @@ def main(args):
     frame_rate = 30
     if args.save_to_video:
         if osp.isdir(args.video_path):
-            frames = sorted([osp.join(args.video_path, f) for f in os.listdir(args.video_path) if f.endswith((".jpg", ".jpeg", ".JPG", ".JPEG"))])
+            frames = sorted([osp.join(args.video_path, f) for f in os.listdir(args.video_path) if f.endswith((".jpg", ".jpeg", ".JPG", ".JPEG", ".png", ".PNG"))])
             loaded_frames = [cv2.imread(frame_path) for frame_path in frames]
+            if len(loaded_frames) == 0:
+                raise ValueError("No frames were loaded from the directory. Check file extensions and path.")
             height, width = loaded_frames[0].shape[:2]
         else:
             cap = cv2.VideoCapture(args.video_path)
@@ -77,11 +79,31 @@ def main(args):
         for frame_idx, object_ids, masks in predictor.propagate_in_video(state):
             mask_to_vis = {}
             bbox_to_vis = {}
-
             for obj_id, mask in zip(object_ids, masks):
-                mask = mask[0].cpu().numpy()
-                mask = mask > 0.0
-                non_zero_indices = np.argwhere(mask)
+                mask_np = mask[0].cpu().numpy()
+                # If mask is single-channel, convert to 3-channel for color detection
+                if len(mask_np.shape) == 2:
+                    mask_color = np.zeros((*mask_np.shape, 3), dtype=np.uint8)
+                    # Example: assign blue for player 1, green for player 2
+                    if obj_id == 0:
+                        mask_color[mask_np > 0] = [255, 0, 0]
+                    elif obj_id == 1:
+                        mask_color[mask_np > 0] = [0, 255, 0]
+                else:
+                    mask_color = mask_np
+                mask_filename = f"{frame_idx:04d}.png"
+                # Only consider non-background pixels
+                mask_pixels = mask_color[mask_color.sum(axis=-1) > 0]
+                if mask_pixels.size == 0:
+                    continue
+                mean_color = np.mean(mask_pixels, axis=0)
+                if np.allclose(mean_color, [255, 0, 0], atol=10):  # Blue for player 1
+                    cv2.imwrite(os.path.join(args.output_mask_dir_p1, mask_filename), mask_color)
+                elif np.allclose(mean_color, [0, 255, 0], atol=10):  # Green for player 2
+                    cv2.imwrite(os.path.join(args.output_mask_dir_p2, mask_filename), mask_color)
+
+                mask = mask_np > 0.0
+                non_zero_indices = np.argwhere(mask_np > 0)
                 if len(non_zero_indices) == 0:
                     bbox = [0, 0, 0, 0]
                 else:
@@ -89,13 +111,14 @@ def main(args):
                     y_max, x_max = non_zero_indices.max(axis=0).tolist()
                     bbox = [x_min, y_min, x_max - x_min, y_max - y_min]
                 bbox_to_vis[obj_id] = bbox
-                mask_to_vis[obj_id] = mask
+                mask_to_vis[obj_id] = mask_np
 
             if args.save_to_video:
                 img = loaded_frames[frame_idx]
-                for obj_id, mask in mask_to_vis.items():
+                for obj_id, mask_np in mask_to_vis.items():
                     mask_img = np.zeros((height, width, 3), np.uint8)
-                    mask_img[mask] = color[(obj_id + 1) % len(color)]
+                    mask_bool = (mask_np > 0.0)  # Ensure boolean indexing
+                    mask_img[mask_bool] = color[(obj_id + 1) % len(color)]
                     img = cv2.addWeighted(img, 1, mask_img, 0.2, 0)
 
                 for obj_id, bbox in bbox_to_vis.items():
@@ -118,5 +141,11 @@ if __name__ == "__main__":
     parser.add_argument("--model_path", default="sam2/checkpoints/sam2.1_hiera_base_plus.pt", help="Path to the model checkpoint.")
     parser.add_argument("--video_output_path", default="demo.mp4", help="Path to save the output video.")
     parser.add_argument("--save_to_video", default=True, help="Save results to a video.")
+    parser.add_argument("--output_mask_dir_p1", type=str, required=True, help="Directory to save player 1 mask images.")
+    parser.add_argument("--output_mask_dir_p2", type=str, required=True, help="Directory to save player 2 mask images.")
     args = parser.parse_args()
+
+    os.makedirs(args.output_mask_dir_p1, exist_ok=True)
+    os.makedirs(args.output_mask_dir_p2, exist_ok=True)
+
     main(args)

@@ -164,3 +164,8 @@ visualization/*
 
 # For Testing
 demo/
+*.png
+*.jpg
+*.pt
+*.mp4
+*.txt
