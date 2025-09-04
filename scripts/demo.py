@@ -86,9 +86,9 @@ def main(args):
                     mask_color = np.zeros((*mask_np.shape, 3), dtype=np.uint8)
                     # Example: assign blue for player 1, green for player 2
                     if obj_id == 0:
-                        mask_color[mask_np > 0] = [255, 0, 0]
+                        mask_color[mask_np > 0] = [255, 0, 0]      # Player 1: Blue
                     elif obj_id == 1:
-                        mask_color[mask_np > 0] = [0, 255, 0]
+                        mask_color[mask_np > 0] = [0, 255, 0]      # Player 2: Green
                 else:
                     mask_color = mask_np
                 mask_filename = f"{frame_idx:04d}.png"
